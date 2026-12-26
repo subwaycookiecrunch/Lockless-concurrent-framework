@@ -1,5 +1,5 @@
 #include "lockless/array_stack.hpp"
-#include <cassert>
+#include "test_common.hpp"
 #include <iostream>
 #include <thread>
 #include <vector>
@@ -12,19 +12,19 @@ void test_basic_operations() {
     std::cout << "Testing Basic Operations..." << std::endl;
     ArrayLockFreeStack<int> stack(10);
     
-    assert(stack.try_push(1));
-    assert(stack.try_push(2));
-    assert(stack.try_push(3));
+    LOCKLESS_CHECK(stack.try_push(1));
+    LOCKLESS_CHECK(stack.try_push(2));
+    LOCKLESS_CHECK(stack.try_push(3));
     
-    int val;
-    assert(stack.try_pop(val));
-    assert(val == 3);
-    assert(stack.try_pop(val));
-    assert(val == 2);
-    assert(stack.try_pop(val));
-    assert(val == 1);
+    int val = 0;
+    LOCKLESS_CHECK(stack.try_pop(val));
+    LOCKLESS_CHECK(val == 3);
+    LOCKLESS_CHECK(stack.try_pop(val));
+    LOCKLESS_CHECK(val == 2);
+    LOCKLESS_CHECK(stack.try_pop(val));
+    LOCKLESS_CHECK(val == 1);
     
-    assert(!stack.try_pop(val)); // Empty
+    LOCKLESS_CHECK(!stack.try_pop(val)); // Empty
     std::cout << "Passed." << std::endl;
 }
 
@@ -32,15 +32,15 @@ void test_capacity() {
     std::cout << "Testing Capacity..." << std::endl;
     ArrayLockFreeStack<int> stack(2);
     
-    assert(stack.try_push(1));
-    assert(stack.try_push(2));
-    assert(!stack.try_push(3)); // Full
+    LOCKLESS_CHECK(stack.try_push(1));
+    LOCKLESS_CHECK(stack.try_push(2));
+    LOCKLESS_CHECK(!stack.try_push(3)); // Full
     
-    int val;
-    assert(stack.try_pop(val));
-    assert(val == 2);
+    int val = 0;
+    LOCKLESS_CHECK(stack.try_pop(val));
+    LOCKLESS_CHECK(val == 2);
     
-    assert(stack.try_push(3)); // Should work now
+    LOCKLESS_CHECK(stack.try_push(3)); // Should work now
     
     std::cout << "Passed." << std::endl;
 }
@@ -89,7 +89,7 @@ void test_concurrent_stress() {
     }
     
     std::cout << "Remaining items: " << remaining << std::endl;
-    assert(push_count == pop_count + remaining);
+    LOCKLESS_CHECK(push_count == pop_count + remaining);
     
     std::cout << "Passed." << std::endl;
 }

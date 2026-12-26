@@ -24,19 +24,33 @@ see [docs/design.md](docs/design.md) for why i made specific choices.
 need cmake 3.15+ and a c++20 compiler
 
 ```bash
-cmake -S . -B build
-cmake --build build
-ctest --test-dir build
+# Release build + tests + latency percentiles
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build -j
+ctest --test-dir build --output-on-failure
+./build/benchmark_latency
+
+# Sanitizers (ASan+UBSan or TSan)
+cmake -S . -B build-asan -DCMAKE_BUILD_TYPE=RelWithDebInfo -DENABLE_ASAN_UBSAN=ON
+cmake --build build-asan -j && ctest --test-dir build-asan --output-on-failure
+
+cmake -S . -B build-tsan -DCMAKE_BUILD_TYPE=RelWithDebInfo -DENABLE_TSAN=ON
+cmake --build build-tsan -j && ctest --test-dir build-tsan --output-on-failure
 ```
 
 ## numbers
 
-rough throughput on my machine, take with a grain of salt:
+Release build measurements on Apple Silicon (`arm64`, AppleClang 21.0.0) from `benchmark_latency`, `benchmark_ring_buffer`, and `benchmark_stack`:
 
-| thing | single thread | 4 threads |
-|-------|-------------|-----------|
-| ring buffer push+pop | ~34M ops/s | ~12M ops/s |
-| lock-free stack vs mutex | 2-3x faster under contention | scales better |
+| workload | p50 / throughput | p99 / notes |
+|---|---|---|
+| `SPSCQueue` push+pop (uncontended) | `3.9 ns` | `4.6 ns` (`2.6 ns` min) |
+| `SPSCQueue` cross-thread 1-way RTT/2 | `146.0 ns` | `208.5 ns` |
+| `RingBuffer` push+pop (uncontended) | `5.2 ns` (`546M ops/s`) | `6.5 ns` (`20.6M ops/s` at 4 threads) |
+| `OrderBook` submit+process (1x) | `112.6 ns` | `184.2 ns` |
+| `ArrayLockFreeStack` (1T vs 4T saturated) | `22.1 ns` (`111M ops/s` 1T) | `7.50M-7.56M ops/s` 4T vs `85.2M-98.15M ops/s` unfair `std::mutex` |
+
+Note on stack contention: under pure tight push/pop saturation on 4 threads, a single-`head_` Treiber CAS loop bounces one cache line across cores while macOS unfair `std::mutex` batches repeated acquires on the same core. Lock-freedom here guarantees bounded wait/progress rather than winning raw saturated mutex batching; separated-head/tail ring buffers avoid that bottleneck.
 
 run `python scripts/plot_benchmarks.py --build-dir build` after building if you want a chart of the scaling numbers.
 

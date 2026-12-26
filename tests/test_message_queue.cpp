@@ -1,8 +1,9 @@
 #include "lockless/message_queue.hpp"
+#include "test_common.hpp"
+#include <cstdio>
 #include <iostream>
 #include <thread>
 #include <vector>
-#include <cassert>
 #include <cstring>
 
 struct MyMsg {
@@ -17,22 +18,19 @@ void test_basic() {
     void* ptr = queue.prepare_message(sizeof(MyMsg));
     MyMsg* msg = new (ptr) MyMsg();
     msg->id = 42;
-    #ifdef _MSC_VER
-        strcpy_s(msg->data, sizeof(msg->data), "Hello Zero-Copy");
-    #else
-        std::strcpy(msg->data, "Hello Zero-Copy");
-    #endif
+    std::snprintf(msg->data, sizeof(msg->data), "Hello Zero-Copy");
     
-    assert(queue.push_message(msg, sizeof(MyMsg)));
+    LOCKLESS_CHECK(queue.push_message(msg, sizeof(MyMsg)));
     
     // Consumer
-    lockless::MessageHandle handle;
-    assert(queue.pop_message(handle));
-    assert(handle.size == sizeof(MyMsg));
+    lockless::MessageHandle handle{};
+    LOCKLESS_CHECK(queue.pop_message(handle));
+    LOCKLESS_CHECK(handle.size == sizeof(MyMsg));
     
     MyMsg* received = static_cast<MyMsg*>(queue.get_message_data(handle));
-    assert(received->id == 42);
-    assert(strcmp(received->data, "Hello Zero-Copy") == 0);
+    LOCKLESS_CHECK(received != nullptr);
+    LOCKLESS_CHECK(received->id == 42);
+    LOCKLESS_CHECK(std::strcmp(received->data, "Hello Zero-Copy") == 0);
     
     std::cout << "MessageQueue Basic test passed." << std::endl;
 }
@@ -78,8 +76,8 @@ void test_concurrent() {
         t.join();
     }
 
-    assert(sent_count == NUM_THREADS * OPS_PER_THREAD);
-    assert(received_count == NUM_THREADS * OPS_PER_THREAD);
+    LOCKLESS_CHECK(sent_count == NUM_THREADS * OPS_PER_THREAD);
+    LOCKLESS_CHECK(received_count == NUM_THREADS * OPS_PER_THREAD);
 
     std::cout << "MessageQueue Concurrent test passed. Total messages: " << sent_count << std::endl;
 }

@@ -1,8 +1,8 @@
 #include "lockless/epoch_reclaimer.hpp"
+#include "test_common.hpp"
 #include <iostream>
 #include <thread>
 #include <vector>
-#include <cassert>
 #include <atomic>
 
 using namespace lockless;
@@ -20,14 +20,14 @@ void test_basic_retire() {
 
     EpochReclaimer reclaimer;
     int tid = reclaimer.register_thread();
-    assert(tid >= 0);
+    LOCKLESS_CHECK(tid >= 0);
 
     live_objects.store(0);
 
     {
         EpochGuard guard(reclaimer, tid);
         auto* obj = new TrackedObj(42);
-        assert(live_objects.load() == 1);
+        LOCKLESS_CHECK(live_objects.load() == 1);
         reclaimer.retire(obj);
         // obj might still be alive here, we're in a critical section
     }
@@ -52,7 +52,7 @@ void test_concurrent_retire() {
 
     auto worker = [&](int id) {
         int tid = reclaimer.register_thread();
-        assert(tid >= 0);
+        LOCKLESS_CHECK(tid >= 0);
 
         for (int i = 0; i < OPS_PER_THREAD; ++i) {
             {
@@ -77,7 +77,7 @@ void test_concurrent_retire() {
         t.join();
     }
 
-    assert(total_retired == NUM_THREADS * OPS_PER_THREAD);
+    LOCKLESS_CHECK(total_retired == NUM_THREADS * OPS_PER_THREAD);
     std::cout << "Retired " << total_retired.load() << " objects." << std::endl;
     std::cout << "Passed." << std::endl;
 }

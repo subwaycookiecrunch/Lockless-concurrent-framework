@@ -1,5 +1,5 @@
 #include "lockless/object_pool.hpp"
-#include <cassert>
+#include "test_common.hpp"
 #include <iostream>
 #include <thread>
 #include <vector>
@@ -17,21 +17,21 @@ void test_basic_pool() {
     LockFreeObjectPool<TestObject> pool(10);
     
     TestObject* obj1 = pool.acquire();
-    assert(obj1 != nullptr);
+    LOCKLESS_CHECK(obj1 != nullptr);
     obj1->id = 1;
     
     TestObject* obj2 = pool.acquire();
-    assert(obj2 != nullptr);
+    LOCKLESS_CHECK(obj2 != nullptr);
     obj2->id = 2;
     
-    assert(obj1 != obj2);
+    LOCKLESS_CHECK(obj1 != obj2);
     
     pool.release(obj1);
     pool.release(obj2);
     
     // Should be able to re-acquire
     TestObject* obj3 = pool.acquire();
-    assert(obj3 != nullptr);
+    LOCKLESS_CHECK(obj3 != nullptr);
     
     std::cout << "Passed." << std::endl;
 }
@@ -44,14 +44,14 @@ void test_pool_exhaustion() {
     int* p2 = pool.acquire();
     int* p3 = pool.acquire();
     
-    assert(p1 != nullptr);
-    assert(p2 != nullptr);
-    assert(p3 == nullptr); // Full
+    LOCKLESS_CHECK(p1 != nullptr);
+    LOCKLESS_CHECK(p2 != nullptr);
+    LOCKLESS_CHECK(p3 == nullptr); // Full
     
     pool.release(p1);
     p3 = pool.acquire();
-    assert(p3 != nullptr); // Should work now
-    assert(p3 == p1); // Should reuse the slot (LIFO)
+    LOCKLESS_CHECK(p3 != nullptr); // Should work now
+    LOCKLESS_CHECK(p3 == p1); // Should reuse the slot (LIFO)
     
     std::cout << "Passed." << std::endl;
 }

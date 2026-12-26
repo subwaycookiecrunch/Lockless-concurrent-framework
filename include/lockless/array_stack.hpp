@@ -47,6 +47,10 @@ class ArrayLockFreeStack {
 
 public:
     explicit ArrayLockFreeStack(size_t capacity) : capacity_(capacity) {
+        if (capacity == 0 || capacity >= NULL_INDEX) {
+            throw std::invalid_argument(
+                "ArrayLockFreeStack capacity must be in [1, NULL_INDEX - 1]");
+        }
         nodes_ = std::make_unique<Node[]>(capacity);
 
         // chain free list: 0 -> 1 -> 2 ... -> NULL
@@ -65,25 +69,11 @@ public:
     ArrayLockFreeStack& operator=(const ArrayLockFreeStack&) = delete;
 
     bool try_push(const T& value) noexcept {
-        uint32_t node_idx = pop_index(free_head_);
-        if (node_idx == NULL_INDEX) {
-            return false; // full
-        }
-
-        nodes_[node_idx].data = value;
-        push_index(head_, node_idx);
-        return true;
+        return try_push_impl(value);
     }
 
     bool try_push(T&& value) noexcept {
-        uint32_t node_idx = pop_index(free_head_);
-        if (node_idx == NULL_INDEX) {
-            return false;
-        }
-
-        nodes_[node_idx].data = std::move(value);
-        push_index(head_, node_idx);
-        return true;
+        return try_push_impl(std::move(value));
     }
 
     bool try_pop(T& result) noexcept {
@@ -106,6 +96,18 @@ public:
     }
 
 private:
+    template<typename U>
+    bool try_push_impl(U&& value) noexcept {
+        uint32_t node_idx = pop_index(free_head_);
+        if (node_idx == NULL_INDEX) {
+            return false; // full
+        }
+
+        nodes_[node_idx].data = std::forward<U>(value);
+        push_index(head_, node_idx);
+        return true;
+    }
+
     void push_index(std::atomic<uint64_t>& target_head, uint32_t node_idx) noexcept {
         uint64_t old_head_raw = target_head.load(std::memory_order_relaxed);
         

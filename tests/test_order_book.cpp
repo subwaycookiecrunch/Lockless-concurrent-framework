@@ -1,8 +1,8 @@
 #include "lockless/order_book.hpp"
+#include "test_common.hpp"
 #include <iostream>
 #include <thread>
 #include <vector>
-#include <cassert>
 
 using namespace lockless;
 
@@ -11,14 +11,14 @@ void test_basic_order_submission() {
     
     // Submit a buy order
     Order buy_order(1, Side::BUY, 10000, 100, 1);
-    assert(book.submit_order(buy_order));
+    LOCKLESS_CHECK(book.submit_order(buy_order));
     
     // Process it
-    assert(book.process_orders(10) == 1);
+    LOCKLESS_CHECK(book.process_orders(10) == 1);
     
     // Check that it's in the book
-    assert(book.get_best_bid() == 10000);
-    assert(book.get_total_buy_quantity() == 100);
+    LOCKLESS_CHECK(book.get_best_bid() == 10000);
+    LOCKLESS_CHECK(book.get_total_buy_quantity() == 100);
     
     std::cout << "Basic order submission test passed." << std::endl;
 }
@@ -28,19 +28,19 @@ void test_order_matching() {
     
     // Submit a sell order at price 10100
     Order sell_order(1, Side::SELL, 10100, 50, 1);
-    book.submit_order(sell_order);
-    book.process_orders(10);
+    LOCKLESS_CHECK(book.submit_order(sell_order));
+    LOCKLESS_CHECK(book.process_orders(10) == 1);
     
-    assert(book.get_best_ask() == 10100);
-    assert(book.get_total_sell_quantity() == 50);
+    LOCKLESS_CHECK(book.get_best_ask() == 10100);
+    LOCKLESS_CHECK(book.get_total_sell_quantity() == 50);
     
     // Submit a buy order at price 10100 (should match)
     Order buy_order(2, Side::BUY, 10100, 50, 2);
-    book.submit_order(buy_order);
-    book.process_orders(10);
+    LOCKLESS_CHECK(book.submit_order(buy_order));
+    LOCKLESS_CHECK(book.process_orders(10) == 1);
     
     // Should have matched
-    assert(book.get_matched_orders() >= 1);
+    LOCKLESS_CHECK(book.get_matched_orders() >= 1);
     
     std::cout << "Order matching test passed (matched: " 
               << book.get_matched_orders() << " orders)" << std::endl;
@@ -51,16 +51,16 @@ void test_spread_calculation() {
     
     // Submit buy at 10000
     Order buy(1, Side::BUY, 10000, 100, 1);
-    book.submit_order(buy);
-    book.process_orders(10);
+    LOCKLESS_CHECK(book.submit_order(buy));
+    LOCKLESS_CHECK(book.process_orders(10) == 1);
     
     // Submit sell at 10050
     Order sell(2, Side::SELL, 10050, 100, 2);
-    book.submit_order(sell);
-    book.process_orders(10);
+    LOCKLESS_CHECK(book.submit_order(sell));
+    LOCKLESS_CHECK(book.process_orders(10) == 1);
     
     uint64_t spread = book.get_spread();
-    assert(spread == 50);
+    LOCKLESS_CHECK(spread == 50);
     
     std::cout << "Spread calculation test passed (spread: " << spread << ")" << std::endl;
 }
@@ -103,7 +103,7 @@ void test_concurrent_submission() {
         if (processed == 0) break;
     }
     
-    assert(total_processed == NUM_THREADS * ORDERS_PER_THREAD);
+    LOCKLESS_CHECK(total_processed == NUM_THREADS * ORDERS_PER_THREAD);
     
     std::cout << "Concurrent submission test passed (processed: " 
               << total_processed << " orders)" << std::endl;

@@ -94,17 +94,25 @@ public:
     }
     
 private:
+    static void clamped_sub(std::atomic<uint64_t>& target, uint64_t amount) noexcept {
+        uint64_t current = target.load(std::memory_order_relaxed);
+        while (current > 0) {
+            uint64_t sub = std::min(amount, current);
+            if (target.compare_exchange_weak(
+                    current, current - sub,
+                    std::memory_order_relaxed, std::memory_order_relaxed)) {
+                return;
+            }
+        }
+    }
+
     void process_single_order(const Order& order) noexcept {
         if (order.side == Side::BUY) {
             uint64_t current_ask = best_ask_.load(std::memory_order_acquire);
             
             if (current_ask != UINT64_MAX && order.price >= current_ask) {
                 matched_orders_.fetch_add(1, std::memory_order_relaxed);
-                uint64_t sell_qty = total_sell_quantity_.load(std::memory_order_relaxed);
-                total_sell_quantity_.fetch_sub(
-                    std::min(order.quantity, sell_qty),
-                    std::memory_order_relaxed
-                );
+                clamped_sub(total_sell_quantity_, order.quantity);
             } else {
                 total_buy_quantity_.fetch_add(order.quantity, std::memory_order_relaxed);
                 
@@ -123,11 +131,7 @@ private:
             
             if (current_bid != 0 && order.price <= current_bid) {
                 matched_orders_.fetch_add(1, std::memory_order_relaxed);
-                uint64_t buy_qty = total_buy_quantity_.load(std::memory_order_relaxed);
-                total_buy_quantity_.fetch_sub(
-                    std::min(order.quantity, buy_qty),
-                    std::memory_order_relaxed
-                );
+                clamped_sub(total_buy_quantity_, order.quantity);
             } else {
                 total_sell_quantity_.fetch_add(order.quantity, std::memory_order_relaxed);
                 

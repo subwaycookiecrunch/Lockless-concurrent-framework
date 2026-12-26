@@ -28,7 +28,8 @@ public:
         size_t current = write_offset_.load(std::memory_order_relaxed);
 
         while (true) {
-            if (current + bytes > size_) {
+            if (bytes > size_ || current > size_ - bytes ||
+                (bytes == 0 && current >= size_)) {
                 throw std::runtime_error("Arena full");
             }
 
@@ -47,9 +48,11 @@ public:
     }
     
     size_t get_offset(void* ptr) noexcept {
-        uint8_t* p = static_cast<uint8_t*>(ptr);
-        if (p < buffer_.data() || p >= buffer_.data() + size_) return SIZE_MAX;
-        return p - buffer_.data();
+        if (ptr == nullptr || size_ == 0) return SIZE_MAX;
+        const auto addr = reinterpret_cast<std::uintptr_t>(ptr);
+        const auto base = reinterpret_cast<std::uintptr_t>(buffer_.data());
+        if (addr < base || addr - base >= size_) return SIZE_MAX;
+        return static_cast<size_t>(addr - base);
     }
 };
 

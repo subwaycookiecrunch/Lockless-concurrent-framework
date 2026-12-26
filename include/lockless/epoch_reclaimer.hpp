@@ -31,11 +31,12 @@ class EpochReclaimer {
     struct RetiredNode {
         void* ptr;
         std::function<void(void*)> deleter;
+        uint64_t retire_epoch;
     };
 
     struct alignas(64) ThreadSlot {
         std::atomic<uint64_t> local_epoch{UINT64_MAX}; // UINT64_MAX = not active
-        bool in_use{false};
+        std::atomic<bool> in_use{false};
     };
 
     std::atomic<uint64_t> global_epoch_{0};
@@ -53,8 +54,11 @@ public:
 
     ~EpochReclaimer() {
         for (auto& el : retire_lists_) {
+            std::lock_guard<std::mutex> lock(el.mtx);
             for (auto& node : el.nodes) {
-                node.deleter(node.ptr);
+                if (node.deleter) {
+                    node.deleter(node.ptr);
+                }
             }
         }
     }
@@ -66,9 +70,11 @@ public:
     // returns -1 if no slots left
     int register_thread() noexcept {
         for (size_t i = 0; i < MAX_THREADS; ++i) {
-            if (!slots_[i].in_use) {
-                slots_[i].in_use = true;
-                slots_[i].local_epoch.store(UINT64_MAX, std::memory_order_relaxed);
+            bool expected = false;
+            if (!slots_[i].in_use.load(std::memory_order_relaxed) &&
+                slots_[i].in_use.compare_exchange_strong(
+                    expected, true, std::memory_order_acq_rel, std::memory_order_relaxed)) {
+                slots_[i].local_epoch.store(UINT64_MAX, std::memory_order_release);
                 return static_cast<int>(i);
             }
         }
@@ -77,61 +83,62 @@ public:
 
     void unregister_thread(int tid) noexcept {
         if (tid < 0 || tid >= static_cast<int>(MAX_THREADS)) return;
-        slots_[tid].local_epoch.store(UINT64_MAX, std::memory_order_release);
-        slots_[tid].in_use = false;
+        slots_[tid].local_epoch.store(UINT64_MAX, std::memory_order_seq_cst);
+        slots_[tid].in_use.store(false, std::memory_order_release);
     }
 
     // call this when entering a read-side critical section
     void enter_critical(int tid) noexcept {
-        uint64_t epoch = global_epoch_.load(std::memory_order_relaxed);
-        slots_[tid].local_epoch.store(epoch, std::memory_order_release);
-        // fence so that any loads in the critical section happen after
-        // we've published our epoch
-        std::atomic_thread_fence(std::memory_order_seq_cst);
+        if (tid < 0 || tid >= static_cast<int>(MAX_THREADS)) return;
+        while (true) {
+            uint64_t epoch = global_epoch_.load(std::memory_order_acquire);
+            slots_[tid].local_epoch.store(epoch, std::memory_order_seq_cst);
+            if (global_epoch_.load(std::memory_order_seq_cst) == epoch) {
+                return;
+            }
+        }
     }
 
     void leave_critical(int tid) noexcept {
+        if (tid < 0 || tid >= static_cast<int>(MAX_THREADS)) return;
         slots_[tid].local_epoch.store(UINT64_MAX, std::memory_order_release);
     }
 
     // schedule ptr for deletion once it's safe
     template<typename T>
     void retire(T* ptr) {
-        uint64_t epoch = global_epoch_.load(std::memory_order_relaxed);
-        size_t idx = epoch % NUM_EPOCHS;
+        retire(static_cast<void*>(ptr), [](void* p) { delete static_cast<T*>(p); });
+    }
 
-        {
+    void retire(void* ptr, std::function<void(void*)> deleter) {
+        uint64_t epoch = global_epoch_.load(std::memory_order_acquire);
+        while (true) {
+            size_t idx = epoch % NUM_EPOCHS;
             std::lock_guard<std::mutex> lock(retire_lists_[idx].mtx);
-            retire_lists_[idx].nodes.push_back({
-                static_cast<void*>(ptr),
-                [](void* p) { delete static_cast<T*>(p); }
-            });
+            uint64_t latest = global_epoch_.load(std::memory_order_acquire);
+            if (latest == epoch) {
+                retire_lists_[idx].nodes.push_back({ptr, std::move(deleter), epoch});
+                break;
+            }
+            epoch = latest;
         }
 
         try_advance();
     }
 
-    void retire(void* ptr, std::function<void(void*)> deleter) {
-        uint64_t epoch = global_epoch_.load(std::memory_order_relaxed);
-        size_t idx = epoch % NUM_EPOCHS;
-
-        {
-            std::lock_guard<std::mutex> lock(retire_lists_[idx].mtx);
-            retire_lists_[idx].nodes.push_back({ptr, std::move(deleter)});
-        }
-
+    void collect() {
         try_advance();
     }
 
 private:
     void try_advance() {
-        uint64_t current = global_epoch_.load(std::memory_order_relaxed);
+        uint64_t current = global_epoch_.load(std::memory_order_seq_cst);
 
         // check if all active threads have observed the current epoch
         for (size_t i = 0; i < MAX_THREADS; ++i) {
-            if (!slots_[i].in_use) continue;
+            if (!slots_[i].in_use.load(std::memory_order_acquire)) continue;
 
-            uint64_t thread_epoch = slots_[i].local_epoch.load(std::memory_order_acquire);
+            uint64_t thread_epoch = slots_[i].local_epoch.load(std::memory_order_seq_cst);
             if (thread_epoch != UINT64_MAX && thread_epoch != current) {
                 return; // someone's still in an old epoch
             }
@@ -140,21 +147,31 @@ private:
         // try to advance to next epoch via CAS (only one thread should advance)
         uint64_t new_epoch = current + 1;
         if (!global_epoch_.compare_exchange_strong(current, new_epoch,
-                std::memory_order_release, std::memory_order_relaxed)) {
+                std::memory_order_seq_cst, std::memory_order_relaxed)) {
             return; // another thread beat us to it
         }
 
-        // free everything from 2 epochs ago (guaranteed safe now)
-        size_t old_idx = new_epoch % NUM_EPOCHS; // wraps: was (current+1) % 3 = free list for epoch before current
+        // free everything at least NUM_EPOCHS old (guaranteed safe now)
+        size_t old_idx = new_epoch % NUM_EPOCHS;
         std::vector<RetiredNode> to_free;
 
         {
             std::lock_guard<std::mutex> lock(retire_lists_[old_idx].mtx);
-            to_free.swap(retire_lists_[old_idx].nodes);
+            std::vector<RetiredNode> remaining;
+            for (auto& node : retire_lists_[old_idx].nodes) {
+                if (new_epoch >= node.retire_epoch + NUM_EPOCHS) {
+                    to_free.push_back(std::move(node));
+                } else {
+                    remaining.push_back(std::move(node));
+                }
+            }
+            retire_lists_[old_idx].nodes.swap(remaining);
         }
 
         for (auto& node : to_free) {
-            node.deleter(node.ptr);
+            if (node.deleter) {
+                node.deleter(node.ptr);
+            }
         }
     }
 };

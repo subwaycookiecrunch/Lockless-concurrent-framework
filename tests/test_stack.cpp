@@ -1,9 +1,10 @@
 #include "lockless/stack.hpp"
+#include "test_common.hpp"
 #include <iostream>
 #include <thread>
 #include <vector>
-#include <cassert>
 #include <atomic>
+#include <cstdint>
 
 using namespace lockless;
 
@@ -11,19 +12,19 @@ void test_basic_operations() {
     std::cout << "Testing Basic Operations..." << std::endl;
     LockFreeStack<int> stack(100); 
     
-    assert(stack.try_push(1));
-    assert(stack.try_push(2));
-    assert(stack.try_push(3));
+    LOCKLESS_CHECK(stack.try_push(1));
+    LOCKLESS_CHECK(stack.try_push(2));
+    LOCKLESS_CHECK(stack.try_push(3));
     
-    int val;
-    assert(stack.try_pop(val));
-    assert(val == 3);
-    assert(stack.try_pop(val));
-    assert(val == 2);
-    assert(stack.try_pop(val));
-    assert(val == 1);
+    int val = 0;
+    LOCKLESS_CHECK(stack.try_pop(val));
+    LOCKLESS_CHECK(val == 3);
+    LOCKLESS_CHECK(stack.try_pop(val));
+    LOCKLESS_CHECK(val == 2);
+    LOCKLESS_CHECK(stack.try_pop(val));
+    LOCKLESS_CHECK(val == 1);
     
-    assert(!stack.try_pop(val)); // Empty
+    LOCKLESS_CHECK(!stack.try_pop(val)); // Empty
     std::cout << "Passed." << std::endl;
 }
 
@@ -31,7 +32,7 @@ void test_concurrent_push_pop() {
     std::cout << "Testing Concurrent Push/Pop..." << std::endl;
     constexpr int NUM_OPS = 100000;
     LockFreeStack<int> stack(NUM_OPS * 2 + 100); 
-    std::atomic<int> sum{0};
+    std::atomic<int64_t> sum{0};
     
     auto push_worker = [&]() {
         for (int i = 0; i < NUM_OPS; ++i) {
@@ -57,10 +58,9 @@ void test_concurrent_push_pop() {
     t3.join();
     t4.join();
     
-    // Sum of 0..999 is 499500. Two pushers = 999000.
-    int expected = (NUM_OPS * (NUM_OPS - 1)) / 2 * 2;
+    int64_t expected = static_cast<int64_t>(NUM_OPS) * (NUM_OPS - 1);
     std::cout << "Sum: " << sum << " (Expected: " << expected << ")" << std::endl;
-    assert(sum == expected);
+    LOCKLESS_CHECK(sum == expected);
     std::cout << "Passed." << std::endl;
 }
 

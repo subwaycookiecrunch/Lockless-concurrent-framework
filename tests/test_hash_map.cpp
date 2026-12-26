@@ -1,8 +1,8 @@
 #include "lockless/hash_map.hpp"
+#include "test_common.hpp"
 #include <iostream>
 #include <thread>
 #include <vector>
-#include <cassert>
 #include <atomic>
 #include <string>
 
@@ -10,16 +10,16 @@ void test_basic() {
     lockless::LockFreeHashMap<int, std::string, 16> map;
     std::string val;
 
-    assert(map.insert(1, "one"));
-    assert(map.insert(2, "two"));
-    assert(map.insert(3, "three"));
+    LOCKLESS_CHECK(map.insert(1, "one"));
+    LOCKLESS_CHECK(map.insert(2, "two"));
+    LOCKLESS_CHECK(map.insert(3, "three"));
     
-    assert(!map.insert(1, "one_again")); // Duplicate
+    LOCKLESS_CHECK(!map.insert(1, "one_again")); // Duplicate
 
-    assert(map.find(1, val) && val == "one");
-    assert(map.find(2, val) && val == "two");
-    assert(map.find(3, val) && val == "three");
-    assert(!map.find(4, val));
+    LOCKLESS_CHECK(map.find(1, val) && val == "one");
+    LOCKLESS_CHECK(map.find(2, val) && val == "two");
+    LOCKLESS_CHECK(map.find(3, val) && val == "three");
+    LOCKLESS_CHECK(!map.find(4, val));
 
     std::cout << "HashMap Basic test passed." << std::endl;
 }
@@ -61,8 +61,8 @@ void test_concurrent() {
         t.join();
     }
 
-    assert(insert_count == NUM_THREADS * OPS_PER_THREAD);
-    assert(found_count == NUM_THREADS * OPS_PER_THREAD);
+    LOCKLESS_CHECK(insert_count == NUM_THREADS * OPS_PER_THREAD);
+    LOCKLESS_CHECK(found_count == NUM_THREADS * OPS_PER_THREAD);
 
     std::cout << "HashMap Concurrent test passed. Total inserts: " << insert_count << std::endl;
 }

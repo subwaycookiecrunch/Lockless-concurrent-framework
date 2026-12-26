@@ -5,6 +5,8 @@
 #include <iostream>
 #include <string>
 #include <iomanip>
+#include <vector>
+#include <algorithm>
 
 #ifdef _MSC_VER
 #include <intrin.h>
@@ -25,6 +27,35 @@ struct ProfileResult {
         return seconds > 0.0 ? operations / seconds : 0.0;
     }
 };
+
+struct LatencyStats {
+    double min_ns{0.0};
+    double p50_ns{0.0};
+    double p95_ns{0.0};
+    double p99_ns{0.0};
+    double p999_ns{0.0};
+    double max_ns{0.0};
+};
+
+inline LatencyStats compute_latency_stats(std::vector<double>& samples_ns) {
+    if (samples_ns.empty()) {
+        return {};
+    }
+    std::sort(samples_ns.begin(), samples_ns.end());
+    const size_t n = samples_ns.size();
+    auto pct = [&](double p) -> double {
+        const size_t idx = static_cast<size_t>(p * static_cast<double>(n - 1));
+        return samples_ns[idx];
+    };
+    return LatencyStats{
+        samples_ns.front(),
+        pct(0.50),
+        pct(0.95),
+        pct(0.99),
+        pct(0.999),
+        samples_ns.back()
+    };
+}
 
 class PerformanceMonitor {
     uint64_t start_cycles_;
@@ -74,15 +105,20 @@ public:
     }
 
 private:
-    static uint64_t read_tsc() {
-#ifdef _MSC_VER
+    static uint64_t read_tsc() noexcept {
+#if defined(_MSC_VER) && (defined(_M_X64) || defined(_M_IX86))
         return __rdtsc();
-#elif defined(__GNUC__) || defined(__clang__)
+#elif (defined(__GNUC__) || defined(__clang__)) && (defined(__x86_64__) || defined(__i386__))
         uint32_t lo, hi;
         __asm__ __volatile__("rdtsc" : "=a"(lo), "=d"(hi));
         return (static_cast<uint64_t>(hi) << 32) | lo;
+#elif (defined(__GNUC__) || defined(__clang__)) && (defined(__aarch64__) || defined(__arm64__))
+        uint64_t val;
+        __asm__ __volatile__("mrs %0, cntvct_el0" : "=r"(val));
+        return val;
 #else
-        #error "RDTSC not supported on this compiler"
+        return static_cast<uint64_t>(
+            std::chrono::steady_clock::now().time_since_epoch().count());
 #endif
     }
 };

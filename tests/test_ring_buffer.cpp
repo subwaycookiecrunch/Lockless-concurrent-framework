@@ -1,8 +1,8 @@
 #include "lockless/ring_buffer.hpp"
+#include "test_common.hpp"
 #include <iostream>
 #include <thread>
 #include <vector>
-#include <cassert>
 #include <atomic>
 #include <set>
 #include <mutex>
@@ -76,18 +76,17 @@ void test_concurrent() {
         t.join();
     }
 
-    assert(push_count == NUM_THREADS * OPS_PER_THREAD);
-    assert(pop_count == NUM_THREADS * OPS_PER_THREAD);
+    LOCKLESS_CHECK(push_count == NUM_THREADS * OPS_PER_THREAD);
+    LOCKLESS_CHECK(pop_count == NUM_THREADS * OPS_PER_THREAD);
 
     // verify every pushed value was popped exactly once
     std::set<int> all_popped;
     for (auto& vec : per_thread_popped) {
         for (int v : vec) {
-            auto [it, inserted] = all_popped.insert(v);
-            assert(inserted); // no duplicates
+            LOCKLESS_CHECK(all_popped.insert(v).second); // no duplicates
         }
     }
-    assert(static_cast<int>(all_popped.size()) == NUM_THREADS * OPS_PER_THREAD);
+    LOCKLESS_CHECK(static_cast<int>(all_popped.size()) == NUM_THREADS * OPS_PER_THREAD);
 
     std::cout << "Concurrent test passed (" << push_count + pop_count << " total ops)." << std::endl;
 }

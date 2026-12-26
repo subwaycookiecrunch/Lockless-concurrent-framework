@@ -29,56 +29,22 @@ public:
     RingBuffer& operator=(const RingBuffer&) = delete;
 
     bool try_push(const T& item) noexcept {
-        size_t head = head_.load(std::memory_order_relaxed);
-
-        while (true) {
-            size_t index = head & mask_;
-            size_t seq = sequences_[index].load(std::memory_order_acquire);
-            intptr_t diff = (intptr_t)seq - (intptr_t)head;
-
-            if (diff == 0) {
-                if (head_.compare_exchange_weak(head, head + 1, std::memory_order_relaxed)) {
-                    buffer_[index] = item;
-                    sequences_[index].store(head + 1, std::memory_order_release);
-                    return true;
-                }
-            } else if (diff < 0) {
-                return false;
-            } else {
-                head = head_.load(std::memory_order_relaxed);
-            }
-        }
+        return try_push_impl(item);
     }
 
     bool try_push(T&& item) noexcept {
-        size_t head = head_.load(std::memory_order_relaxed);
-
-        while (true) {
-            size_t index = head & mask_;
-            size_t seq = sequences_[index].load(std::memory_order_acquire);
-            intptr_t diff = (intptr_t)seq - (intptr_t)head;
-
-            if (diff == 0) {
-                if (head_.compare_exchange_weak(head, head + 1, std::memory_order_relaxed)) {
-                    buffer_[index] = std::move(item);
-                    sequences_[index].store(head + 1, std::memory_order_release);
-                    return true;
-                }
-            } else if (diff < 0) {
-                return false;
-            } else {
-                head = head_.load(std::memory_order_relaxed);
-            }
-        }
+        return try_push_impl(std::move(item));
     }
 
     bool try_pop(T& item) noexcept {
+        using signed_size_t = std::make_signed_t<size_t>;
         size_t tail = tail_.load(std::memory_order_relaxed);
 
         while (true) {
             size_t index = tail & mask_;
             size_t seq = sequences_[index].load(std::memory_order_acquire);
-            intptr_t diff = (intptr_t)seq - (intptr_t)(tail + 1);
+            signed_size_t diff =
+                static_cast<signed_size_t>(seq) - static_cast<signed_size_t>(tail + 1);
 
             if (diff == 0) {
                 if (tail_.compare_exchange_weak(tail, tail + 1, std::memory_order_relaxed)) {
@@ -115,6 +81,31 @@ public:
     }
 
 private:
+    template<typename U>
+    bool try_push_impl(U&& item) noexcept {
+        using signed_size_t = std::make_signed_t<size_t>;
+        size_t head = head_.load(std::memory_order_relaxed);
+
+        while (true) {
+            size_t index = head & mask_;
+            size_t seq = sequences_[index].load(std::memory_order_acquire);
+            signed_size_t diff =
+                static_cast<signed_size_t>(seq) - static_cast<signed_size_t>(head);
+
+            if (diff == 0) {
+                if (head_.compare_exchange_weak(head, head + 1, std::memory_order_relaxed)) {
+                    buffer_[index] = std::forward<U>(item);
+                    sequences_[index].store(head + 1, std::memory_order_release);
+                    return true;
+                }
+            } else if (diff < 0) {
+                return false;
+            } else {
+                head = head_.load(std::memory_order_relaxed);
+            }
+        }
+    }
+
     static constexpr size_t mask_ = Size - 1;
 
     std::array<std::atomic<size_t>, Size> sequences_;

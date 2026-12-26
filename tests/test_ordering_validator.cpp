@@ -1,9 +1,9 @@
 #include "lockless/ordering_validator.hpp"
 #include "lockless/ring_buffer.hpp"
+#include "test_common.hpp"
 #include <iostream>
 #include <thread>
 #include <vector>
-#include <cassert>
 
 void test_basic_recording() {
     lockless::OrderingValidator validator;
@@ -22,13 +22,13 @@ void test_basic_recording() {
     validator.stop_recording();
     
     auto ops = validator.get_operations();
-    assert(ops.size() == 2);
-    assert(ops[0].type == lockless::OperationType::PUSH);
-    assert(ops[0].success);
-    assert(ops[1].type == lockless::OperationType::POP);
-    assert(ops[1].success);
+    LOCKLESS_CHECK(ops.size() == 2);
+    LOCKLESS_CHECK(ops[0].type == lockless::OperationType::PUSH);
+    LOCKLESS_CHECK(ops[0].success);
+    LOCKLESS_CHECK(ops[1].type == lockless::OperationType::POP);
+    LOCKLESS_CHECK(ops[1].success);
     
-    assert(validator.check_sequential_consistency());
+    LOCKLESS_CHECK(validator.check_sequential_consistency());
     
     std::cout << "Basic recording test passed." << std::endl;
 }
@@ -55,8 +55,8 @@ void test_scoped_operation() {
     validator.stop_recording();
     
     auto ops = validator.get_operations();
-    assert(ops.size() == 2);
-    assert(validator.check_sequential_consistency());
+    LOCKLESS_CHECK(ops.size() == 2);
+    LOCKLESS_CHECK(validator.check_sequential_consistency());
     
     std::cout << "Scoped operation test passed." << std::endl;
 }
