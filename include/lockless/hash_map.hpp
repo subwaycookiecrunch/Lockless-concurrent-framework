@@ -2,6 +2,7 @@
 
 #include <atomic>
 #include <array>
+#include <cstddef>
 #include <functional>
 #include <optional>
 #include <memory>

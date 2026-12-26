@@ -1,7 +1,9 @@
 #pragma once
 
 #include "array_stack.hpp"
+#include <cstddef>
 #include <functional>
+#include <memory>
 #include <optional>
 
 namespace lockless {
