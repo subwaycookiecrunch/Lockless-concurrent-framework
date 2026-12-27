@@ -33,6 +33,7 @@ jobs:
         run: ./build/benchmark_latency
 
   asan_ubsan:
+    needs: build
     strategy:
       fail-fast: false
       matrix:
@@ -53,6 +54,7 @@ jobs:
         run: ctest --test-dir build --output-on-failure
 
   tsan:
+    needs: asan_ubsan
     strategy:
       fail-fast: false
       matrix:
